@@ -1,0 +1,63 @@
+name: bot
+
+# Агент «Рилс-маркетолог» (решение Веры 09.12.2026): engine/bot.py — приём сообщений Веры, монтаж рилсов,
+# отправка ответов и понедельничных отчётов. Устройство — README.md и RECIPE.md.
+# Запуск: внешний планировщик cron-job.org (аккаунт Веры) раз в час через workflow_dispatch,
+# и коммит рутины «Агент «Рилс-маркетолог»» в scenarii/, otvety/ или otchety/ — чтобы готовое ушло Вере сразу.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scenarii/**'
+      - 'otvety/**'
+      - 'otchety/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bot
+  cancel-in-progress: false
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BOT_TOKEN: ${{ secrets.RILS_BOT_TOKEN }}
+      GOLOS_KEY: ${{ secrets.RILS_GOLOS_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Рилс-маркетолог — приём, монтаж, отправка
+        run: python3 engine/bot.py
+
+      - name: Записать
+        if: always()
+        run: |
+          git config user.name "rils-marketolog"
+          git config user.email "rils-marketolog@users.noreply.github.com"
+          git add -A -- vhod rabota foto muzyka oblozhki state zaprosy
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -q -m "Рилс-маркетолог: обработано [skip ci]"
+          for i in 1 2 3; do
+            git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0
+            sleep $((i * 5))
+          done
+          exit 1
+
+      - name: Сообщение о сбое
+        if: failure()
+        run: |
+          python3 - <<'EOF'
+          import json, os, urllib.request
+          token = os.environ.get("BOT_TOKEN", "")
+          if token:
+              vera = json.load(open("agent.json"))["vera_id"]
+              url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+              urllib.request.urlopen(urllib.request.Request(
+                  f"https://api.telegram.org/bot{token}/sendMessage",
+                  data=json.dumps({"chat_id": vera, "text": "⚠ Рилс-маркетолог: сбой при обработке. Подробности для Claude: " + url}).encode(),
+                  headers={"Content-Type": "application/json"}), timeout=30)
+          EOF
