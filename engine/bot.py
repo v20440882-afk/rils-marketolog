@@ -173,13 +173,17 @@ def skachat(file_id, kuda):
     if not info.get("ok"):
         opis = str(info.get("description", ""))
         return "файл больше 20 МБ — Telegram не отдаёт такие боту" if "too big" in opis else f"Telegram не отдал файл ({opis})"
-    try:
-        with urllib.request.urlopen(f"https://api.telegram.org/file/bot{TOKEN}/{info['result']['file_path']}",
-                                    timeout=300) as otvet, open(kuda, "wb") as f:
-            shutil.copyfileobj(otvet, f)
-        return None
-    except Exception as e:  # noqa: BLE001
-        return f"файл не скачался ({type(e).__name__})"
+    oshibka = "файл не скачался"
+    for popytka in (1, 2, 3):  # связь с Telegram иногда рвётся — повторить
+        try:
+            with urllib.request.urlopen(f"https://api.telegram.org/file/bot{TOKEN}/{info['result']['file_path']}",
+                                        timeout=300) as otvet, open(kuda, "wb") as f:
+                shutil.copyfileobj(otvet, f)
+            return None
+        except Exception as e:  # noqa: BLE001
+            oshibka = f"файл не скачался ({type(e).__name__})"
+            time.sleep(5 * popytka)
+    return oshibka
 
 
 def ffmpeg_est():
